@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>MistakeAI Pro</title>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mathjs@11/lib/browser/math.js"></script>
+
+<style>
+body {
+  margin:0;
+  font-family:"Segoe UI";
+  background:linear-gradient(135deg,#dbeafe,#eff6ff,#f0f9ff);
+  display:flex;justify-content:center;align-items:center;height:100vh;
+}
+.card{
+  width:520px;padding:25px;border-radius:25px;
+  background:white;box-shadow:0 20px 60px rgba(0,0,0,0.15);
+}
+.logo{
+  text-align:center;font-size:26px;font-weight:bold;color:#2563eb;
+}
+textarea{
+  width:100%;height:120px;margin-top:12px;
+  border-radius:14px;padding:12px;border:1px solid #e5e7eb;
+}
+button{
+  width:100%;margin-top:10px;padding:13px;
+  border-radius:14px;border:none;
+  background:linear-gradient(135deg,#3b82f6,#06b6d4);
+  color:white;cursor:pointer;
+}
+.box{padding:12px;border-radius:12px;margin-top:10px;}
+.red{background:#fee2e2;color:#991b1b;}
+.yellow{background:#fef3c7;color:#92400e;}
+.green{background:#dcfce7;color:#065f46;font-weight:bold;}
+</style>
+</head>
+
+<body>
+
+<div class="card">
+<div class="logo">🤖 MistakeAI</div>
+
+<input type="file" id="image">
+<button onclick="readImage()">📸 Đọc ảnh</button>
+
+<textarea id="input" placeholder="(x+3)^2 = x^2 + 3x + 9"></textarea>
+
+<button onclick="analyze()">🔍 Phân tích</button>
+
+<div id="result"></div>
+</div>
+
+<script>
+
+// OCR
+function readImage(){
+  let file=image.files[0];
+  if(!file) return alert("Chọn ảnh trước");
+
+  result.innerHTML="⏳ Đang đọc...";
+  Tesseract.recognize(file,'eng').then(r=>{
+    input.value=r.data.text;
+    result.innerHTML="✅ Đã đọc";
+  });
+}
+
+// chuẩn hóa
+function norm(s){
+  return s.toLowerCase()
+    .replace(/÷/g,"/")
+    .replace(/×/g,"*")
+    .replace(/\)\(/g,")*(")
+    .replace(/(\d)(x)/g,"$1*$2")
+    .replaceAll(" ","");
+}
+
+// so sánh
+function isEqual(a,b){
+  try{
+    return math.simplify(`(${a})-(${b})`).toString()==="0";
+  }catch{return false;}
+}
+
+// 🔥 ENGINE CHUẨN
+function solve(expr){
+
+  try{
+    let expanded = math.simplify(expr, {}, {expand:true});
+    let res = expanded.toString().replaceAll("*","");
+
+    // ép khai triển nhiều lần
+    for(let i=0;i<3;i++){
+      if(res.includes("(")){
+        res = math.simplify(res, {}, {expand:true})
+          .toString().replaceAll("*","");
+      }
+    }
+
+    return res
+      .replaceAll("^2","²")
+      .replaceAll("^3","³");
+
+  }catch{
+    return "Không xác định";
+  }
+}
+
+// 🎯 PHÁT HIỆN DẠNG
+function explain(expr){
+
+  if(expr.includes("^2"))
+    return "👉 Dạng bình phương\n(a+b)^2 = a^2 + 2ab + b^2";
+
+  if(expr.includes(")("))
+    return "👉 Nhân đa thức\nNhân từng hạng tử";
+
+  if(expr.includes("x^2") && expr.includes("="))
+    return "👉 Phân tích nhân tử\nTìm 2 số có tổng & tích";
+
+  if(expr.includes("/"))
+    return "👉 Phân thức\nRút gọn";
+
+  return "👉 Rút gọn biểu thức";
+}
+
+// step
+function analyzeSteps(text){
+
+  let lines = text.split("\n").map(x=>x.trim()).filter(x=>x);
+
+  for(let i=0;i<lines.length-1;i++){
+
+    let a = norm(lines[i]);
+    let b = norm(lines[i+1]);
+
+    if(!isEqual(a,b)){
+      return {
+        step:i+2,
+        wrong:lines[i+1]
+      };
+    }
+  }
+
+  return null;
+}
+
+// UI
+function show(e,r,a){
+  result.innerHTML=`
+  ${e?`<div class="box red">❌ <b>Lỗi:</b><br>${e}</div>`:""}
+  ${r?`<div class="box yellow">⚠️ <b>Hướng dẫn:</b><br>${r}</div>`:""}
+  ${a?`<div class="box green">✅ <b>Đáp án đúng:</b><br>${a}</div>`:""}
+  `;
+}
+
+// MAIN
+function analyze(){
+
+  let raw = input.value.trim();
+
+  if(!raw){
+    show("Chưa nhập","","");
+    return;
+  }
+
+  // 🔥 nhiều bước
+  if(raw.includes("\n")){
+    let res = analyzeSteps(raw);
+
+    if(res){
+      show(
+        "Sai ở bước " + res.step,
+        "Dòng sai: " + res.wrong,
+        ""
+      );
+    }else{
+      show("", "🎉 Các bước đúng!", "");
+    }
+    return;
+  }
+
+  // 1 dòng
+  if(!raw.includes("=")){
+    show("Thiếu '='","","");
+    return;
+  }
+
+  let [L,R] = raw.split("=");
+
+  let left = norm(L);
+  let right = norm(R);
+
+  let correct = solve(left);
+
+  if(isEqual(left,right)){
+    show("", "🎉 Bạn làm đúng!", correct);
+    return;
+  }
+
+  show(
+    "Hai vế không bằng nhau",
+    explain(raw),
+    correct
+  );
+}
+
+</script>
+
+</body>
+</html>
